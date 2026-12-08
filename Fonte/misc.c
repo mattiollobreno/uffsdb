@@ -67,6 +67,7 @@ int drawline(tp_pagina *pagina, tp_table *s, struct fs_objects objeto, int p, in
 
         switch (s[count].tipo)
         {
+        case 'T':
         case 'S':
             x = 0;
             while (pagina->data[pos_aux] != '\0')
@@ -343,4 +344,39 @@ double convertD(char u[])
 void clear()
 {
     system("clear");
+}
+
+int anoBissexto(int ano)
+{
+    return (ano % 4 == 0 && ano % 100 != 0) || ano % 400 == 0;
+}
+
+int diasNoMes(int mes, int ano)
+{
+    int dias[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (mes == 2 && anoBissexto(ano))
+        return 29;
+    return dias[mes - 1];
+}
+
+// le uma data no formato AAAA-MM-DD; retorna 1 se for valida e 0 se nao for
+int leData(char *str, tp_data *d)
+{
+    if (str == NULL || strlen(str) != 10 || str[4] != '-' || str[7] != '-')
+        return 0;
+
+    for (int i = 0; i < 10; i++)
+    {
+        if (i != 4 && i != 7 && !isdigit((unsigned char)str[i]))
+            return 0;
+    }
+
+    sscanf(str, "%4d-%2d-%2d", &d->ano, &d->mes, &d->dia);
+
+    if (d->ano < 1 || d->mes < 1 || d->mes > 12)
+        return 0;
+    if (d->dia < 1 || d->dia > diasNoMes(d->mes, d->ano))
+        return 0;
+
+    return 1;
 }

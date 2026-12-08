@@ -66,7 +66,7 @@ int allColumnsExists(rc_insert *s_insert, table *tabela)
 ////
 int typesCompatible(char table_type, char insert_type)
 {
-    return (table_type == 'D' && insert_type == 'I') || (table_type == 'D' && insert_type == 'D') || (table_type == 'I' && insert_type == 'I') || (table_type == 'S' && insert_type == 'S') || (table_type == 'S' && insert_type == 'C') || (table_type == 'C' && insert_type == 'C') || (table_type == 'C' && insert_type == 'S');
+    return (table_type == 'D' && insert_type == 'I') || (table_type == 'D' && insert_type == 'D') || (table_type == 'I' && insert_type == 'I') || (table_type == 'S' && insert_type == 'S') || (table_type == 'S' && insert_type == 'C') || (table_type == 'C' && insert_type == 'C') || (table_type == 'C' && insert_type == 'S') || (table_type == 'T' && insert_type == 'S');
 }
 ////
 // Busca o tipo do valor na inserção *s_insert do valor que irá para *columnName
@@ -246,7 +246,7 @@ int verificaChaveFK(char *nomeTabela, column *c, char *nomeCampo, char *valorCam
                     if (objcmp(c->nomeCampo, attApt) == 0)
                     {
 
-                        if (c->tipoCampo == 'S')
+                        if (c->tipoCampo == 'S' || c->tipoCampo == 'T')
                         {
                             if (objcmp(c->valorCampo, valorCampo) == 0)
                             {
@@ -328,7 +328,7 @@ int verificaChavePK(char *nomeTabela, column *c, char *nomeCampo, char *valorCam
                 column *c = &pagina->tuplas[j].column[i];
                 if (objcmp(c->nomeCampo, nomeCampo) == 0)
                 {
-                    if (c->tipoCampo == 'S')
+                    if (c->tipoCampo == 'S' || c->tipoCampo == 'T')
                     {
                         if (objcmp(c->valorCampo, valorCampo) == 0)
                         {
@@ -666,6 +666,18 @@ int finalizaInsert(char *nome, column *c, int tamTupla)
             memcpy(bufferTuple + offsetBuffer, &valorChar, sizeof(char));
             offsetBuffer += sizeof(valorChar);
         }
+        else if (auxT[t].tipo == 'T')
+        { // Grava um dado do tipo date (AAAA-MM-DD).
+            tp_data d;
+            if (!leData(auxC->valorCampo, &d))
+            {
+                printf("ERROR: invalid date \"%s\" for column \"%s\". Expected format: YYYY-MM-DD.\n", auxC->valorCampo, auxC->nomeCampo);
+                erro = ERRO_NO_TIPO_DATA;
+                goto fim;
+            }
+            memcpy(bufferTuple + offsetBuffer, auxC->valorCampo, auxT[t].tam);
+            offsetBuffer += auxT[t].tam;
+        }
     }
     erro = SUCCESS;
     pagina->nrec++;
@@ -771,6 +783,11 @@ void insert(rc_insert *s_insert)
                 if (s_insert->type[i] == 'I' && tabela->esquema[i].tipo == 'D')
                 {
                     s_insert->type[i] = 'D';
+                }
+
+                if (s_insert->type[i] == 'S' && tabela->esquema[i].tipo == 'T')
+                {
+                    s_insert->type[i] = 'T';
                 }
 
                 if (s_insert->type[i] == tabela->esquema[i].tipo)
@@ -927,7 +944,7 @@ void printConsulta(Lista *proj, Lista *result)
     {
         inf_where *jw = (inf_where *)(j->inf);
 
-        if (jw->id == (int)'S')
+        if (jw->id == (int)'S' || jw->id == (int)'T')
             printf(" %-20s ", (char *)(i->inf));
         else
             printf(" %-10s ", (char *)(i->inf));
@@ -939,7 +956,7 @@ void printConsulta(Lista *proj, Lista *result)
     for (Nodo *j = ((Lista *)(result->prim->inf))->prim; j; j = j->prox)
     {
         inf_where *jw = (inf_where *)(j->inf);
-        printf("%s", (jw->id == (int)'S') ? "----------------------" : "------------");
+        printf("%s", (jw->id == (int)'S' || jw->id == (int)'T') ? "----------------------" : "------------");
         if (j->prox)
             printf("+");
     }
@@ -954,12 +971,12 @@ void printConsulta(Lista *proj, Lista *result)
 
             if (ij->token == COLUNA_NULL)
             {
-                if (ij->id == 'S')
+                if (ij->id == 'S' || ij->id == 'T')
                     printf(" %-20s ", "NULL");
                 else
                     printf(" %-10s ", "NULL");
             }
-            else if (ij->id == 'S')
+            else if (ij->id == 'S' || ij->id == 'T')
                 printf(" %-20s ", (char *)ij->token);
             else if (ij->id == 'I')
             {
@@ -996,7 +1013,7 @@ void adcResultado(Lista *resultado, tupla *tuple, int *indiceProj, int qtdColuna
 
         if (c->valorCampo == (void *)COLUNA_NULL)
             nw->token = COLUNA_NULL;
-        else if (c->tipoCampo == 'S')
+        else if (c->tipoCampo == 'S' || c->tipoCampo == 'T')
         {
             char *str = uffslloc(sizeof(char) * strlen(c->valorCampo));
             str[0] = '\0';
@@ -1237,6 +1254,13 @@ int validaTypesUpdate(inf_query *query, tp_table *esquema, struct fs_objects obj
         if (expectedType == 'C' && strlen(newValue) > 1)
         {
             printf("ERROR: column \"%s\" expects single char value.\n", columnName);
+            return 0;
+        }
+
+        tp_data d;
+        if (expectedType == 'T' && !leData(newValue, &d))
+        {
+            printf("ERROR: invalid date \"%s\" for column \"%s\". Expected format: YYYY-MM-DD.\n", newValue, columnName);
             return 0;
         }
 
@@ -1722,6 +1746,8 @@ void createTable(rc_insert *t)
             size = sizeof(double);
         else if (t->type[i] == 'C')
             size = sizeof(char);
+        else if (t->type[i] == 'T')
+            size = TAMANHO_DATA;
 
         tupleSize += size; // valor do size
         if (tupleSize > BLOCK_SIZE)
